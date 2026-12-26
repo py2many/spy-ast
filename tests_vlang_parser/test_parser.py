@@ -458,3 +458,191 @@ def test_parse_match_expr_fixture() -> None:
     # Variant patterns (Token.PLUS(), Expr.ADD(l, r)) as MatchClass.
     assert dumped.count("MatchClass") == 18
     assert "MatchAs()" in dumped
+
+
+def test_arrow_lambda_typed_params() -> None:
+    parsed = parse_expression("(x:i32, y:i32) -> x + y")
+    lam = parsed.body
+    assert isinstance(lam, ast.Lambda)
+    assert [a.arg for a in lam.args.args] == ["x", "y"]
+    assert isinstance(lam.args.args[0].annotation, ast.Name)
+    assert lam.args.args[0].annotation.id == "i32"
+    assert isinstance(lam.args.args[1].annotation, ast.Name)
+    assert lam.args.args[1].annotation.id == "i32"
+    assert isinstance(lam.body, ast.BinOp)
+    assert isinstance(lam.body.op, ast.Add)
+    assert (lam.lineno, lam.col_offset, lam.end_lineno, lam.end_col_offset) == (1, 0, 1, 23)
+
+
+def test_arrow_lambda_optional_types_and_forms() -> None:
+    # Untyped multiple params
+    lam = parse_expression("(x, y) -> x + y").body
+    assert isinstance(lam, ast.Lambda)
+    assert [(a.arg, a.annotation) for a in lam.args.args] == [("x", None), ("y", None)]
+
+    # Mixed typed and untyped params
+    lam = parse_expression("(x: i32, y) -> x + y").body
+    assert isinstance(lam, ast.Lambda)
+    assert lam.args.args[0].arg == "x"
+    assert isinstance(lam.args.args[0].annotation, ast.Name)
+    assert lam.args.args[0].annotation.id == "i32"
+    assert lam.args.args[1].arg == "y"
+    assert lam.args.args[1].annotation is None
+
+    # Zero params
+    lam = parse_expression("() -> 42").body
+    assert isinstance(lam, ast.Lambda)
+    assert lam.args.args == []
+    assert isinstance(lam.body, ast.Constant)
+    assert lam.body.value == 42
+
+    # Single param with and without parens, and underscore
+    for src, expected_name in [("(x) -> x + 1", "x"), ("x -> x + 1", "x"), ("_ -> 42", "_")]:
+        lam = parse_expression(src).body
+        assert isinstance(lam, ast.Lambda)
+        assert [a.arg for a in lam.args.args] == [expected_name]
+        assert lam.args.args[0].annotation is None
+
+    # Single typed param
+    lam = parse_expression("(x: list[i32]) -> len(x)").body
+    assert isinstance(lam, ast.Lambda)
+    assert isinstance(lam.args.args[0].annotation, ast.Subscript)
+
+
+def test_arrow_lambda_defaults_varargs_and_multiline() -> None:
+    lam = parse_expression("(x: i32 = 1, y: i32 = 2) -> x + y").body
+    assert isinstance(lam, ast.Lambda)
+    assert [a.arg for a in lam.args.args] == ["x", "y"]
+    assert [d.value for d in lam.args.defaults] == [1, 2]
+
+    lam = parse_expression("(a: i32, /, b: i32, *args: i32, c: str = 'x', **kw: i32) -> a").body
+    assert isinstance(lam, ast.Lambda)
+    assert [a.arg for a in lam.args.posonlyargs] == ["a"]
+    assert [a.arg for a in lam.args.args] == ["b"]
+    assert lam.args.vararg is not None and lam.args.vararg.arg == "args"
+    assert lam.args.vararg.annotation.id == "i32"
+    assert [a.arg for a in lam.args.kwonlyargs] == ["c"]
+    assert lam.args.kwarg is not None and lam.args.kwarg.arg == "kw"
+
+    source = "add = (\n    x: i32,\n    y: i32,\n) -> x + y\n"
+    mod = parse_module(source)
+    lam = mod.body[0].value
+    assert isinstance(lam, ast.Lambda)
+    assert [a.arg for a in lam.args.args] == ["x", "y"]
+    assert (lam.lineno, lam.end_lineno) == (1, 4)
+
+
+def test_arrow_lambda_currying_precedence_and_contexts() -> None:
+    # Right-associative currying
+    for src in ["x -> y -> x + y", "(x: i32) -> (y: i32) -> x + y"]:
+        lam = parse_expression(src).body
+        assert isinstance(lam, ast.Lambda)
+        assert isinstance(lam.body, ast.Lambda)
+
+    # Ternary inside body vs arrow lambda in ternary else
+    lam = parse_expression("(x: i32) -> x if x > 0 else -x").body
+    assert isinstance(lam, ast.Lambda)
+    assert isinstance(lam.body, ast.IfExp)
+
+    ifexp = parse_expression("((x: i32) -> x + 1) if cond else (x: i32) -> x - 1").body
+    assert isinstance(ifexp, ast.IfExp)
+    assert isinstance(ifexp.body, ast.Lambda)
+    assert isinstance(ifexp.orelse, ast.Lambda)
+
+    # Immediately invoked arrow lambda
+    call = parse_expression("((x: i32, y: i32) -> x + y)(1, 2)").body
+    assert isinstance(call, ast.Call)
+    assert isinstance(call.func, ast.Lambda)
+    assert len(call.args) == 2
+
+    # Call arguments, keyword arguments, collections, comprehensions, walrus, f-strings
+    call = parse_expression("map((x: i32) -> x * 2, xs)").body
+    assert isinstance(call.args[0], ast.Lambda)
+
+    call = parse_expression("f(key=(x: i32) -> x + 1)").body
+    assert isinstance(call.keywords[0].value, ast.Lambda)
+
+    lst = parse_expression("[(x: i32) -> x + 1, y -> y - 1]").body
+    assert all(isinstance(e, ast.Lambda) for e in lst.elts)
+
+    dct = parse_expression('{"add": (x: i32, y: i32) -> x + y}').body
+    assert isinstance(dct.values[0], ast.Lambda)
+
+    comp = parse_expression("[(x: i32) -> x + i for i in range(3)]").body
+    assert isinstance(comp, ast.ListComp)
+    assert isinstance(comp.elt, ast.Lambda)
+
+    walrus = parse_expression("(f := (x: i32) -> x + 1)").body
+    assert isinstance(walrus, ast.NamedExpr)
+    assert isinstance(walrus.value, ast.Lambda)
+
+    fstr = parse_expression('f"{((x: i32) -> x + 1)(5):>5}"').body
+    assert isinstance(fstr, ast.JoinedStr)
+    assert isinstance(fstr.values[0].value.func, ast.Lambda)
+
+    # Tuple of arrow lambdas and arrow lambda returning a tuple
+    tup = parse_expression("x -> x + 1, y -> y + 2").body
+    assert isinstance(tup, ast.Tuple)
+    assert all(isinstance(e, ast.Lambda) for e in tup.elts)
+
+    lam = parse_expression("(x: i32) -> (x, y)").body
+    assert isinstance(lam, ast.Lambda)
+    assert isinstance(lam.body, ast.Tuple)
+
+    lam = parse_expression("(x: i32) -> ()").body
+    assert isinstance(lam, ast.Lambda)
+    assert isinstance(lam.body, ast.Tuple)
+    assert lam.body.elts == []
+
+
+def test_arrow_lambda_with_match_expressions() -> None:
+    source = (
+        "def make():\n"
+        "    f = (x: i32) -> match x:\n"
+        '        0: "zero"\n'
+        '        _: "other"\n'
+        "    if True:\n"
+        "        return f\n"
+    )
+    mod = parse_module(source)
+    assign, if_stmt = mod.body[0].body
+    assert isinstance(assign.value, ast.Lambda)
+    assert isinstance(assign.value.body, ast.Match)
+    assert isinstance(if_stmt, ast.If)
+
+    source = (
+        "op = match kind:\n"
+        "    1: (x: i32, y: i32) -> x + y\n"
+        "    _: (x: i32, y: i32) -> x - y\n"
+    )
+    mod = parse_module(source)
+    match_node = mod.body[0].value
+    assert isinstance(match_node, ast.Match)
+    assert all(isinstance(c.body[0].value, ast.Lambda) for c in match_node.cases)
+
+
+def test_arrow_lambda_invalid_syntax_rejected() -> None:
+    for bad_expr in [
+        "(x:i32, y:i32) => x + y",
+        "x: i32 -> x + 1",
+        "(x: i32) ->",
+        "x ->",
+        "-> x + 1",
+        "(1, 2) -> 3",
+        "(x = 1, y) -> x + y",
+        "(x: i32, y: i32)",
+        "(x:) -> x",
+        "x -> y := 1",
+        "(x: i32) -> *x",
+        "(*a, *b) -> a",
+        "(x: i32) -> (y: i32)",
+    ]:
+        with pytest.raises(ValueError):
+            parse_expression(bad_expr)
+
+    for bad_stmt in [
+        "f = x: i32 -> x + 1\n",
+        "(x: i32) -> x = 1\n",
+    ]:
+        with pytest.raises(ValueError):
+            parse_module(bad_stmt)

@@ -2952,7 +2952,7 @@ fn (mut p Parser) parse_params(lambda_style bool) !FunctionArgs {
 			}
 		} else if p.curr.kind == .pow {
 			p.advance()!
-			if p.curr.kind != .ident {
+			if !is_name_token(p.curr.kind) {
 				return error('expected parameter name after **')
 			}
 			kwarg_tok := p.curr
@@ -3297,43 +3297,45 @@ fn (mut p Parser) parse_simple_stmt() !Stmt {
 			first = p.parse_expr()!
 			continue
 		}
-		aug := augassign_op(p.curr.kind, p.next.kind)
-		if aug != '' {
-			p.advance()!
-			p.advance()!
-			if !is_single_target(first) {
-				return error('invalid augmented assignment target')
-			}
-			return AugAssignStmt{
-				line: start.line,
-				col: start.col,
-				end_line: p.prev_real.end_line,
-				end_col: p.prev_real.end_col,
-				target: first
-				op:     aug
-				value:  p.parse_expr()!
-			}
-		}
-		if p.curr.kind == .colon {
-			p.advance()!
-			if !is_single_target(first) {
-				return error('invalid annotated assignment target')
-			}
-			annotation := p.parse_test()!
-			mut value := ?Expr(none)
-			if p.curr.kind == .assign {
+		if targets.len == 0 {
+			aug := augassign_op(p.curr.kind, p.next.kind)
+			if aug != '' {
 				p.advance()!
-				value = p.parse_expr()!
+				p.advance()!
+				if !is_single_target(first) {
+					return error('invalid augmented assignment target')
+				}
+				return AugAssignStmt{
+					line: start.line,
+					col: start.col,
+					end_line: p.prev_real.end_line,
+					end_col: p.prev_real.end_col,
+					target: first
+					op:     aug
+					value:  p.parse_expr()!
+				}
 			}
-			return AnnAssignStmt{
-				line: start.line,
-				col: start.col,
-				end_line: p.prev_real.end_line,
-				end_col: p.prev_real.end_col,
-				target:     first
-				annotation: annotation
-				value:      value
-				simple:     first is NameExpr
+			if p.curr.kind == .colon {
+				p.advance()!
+				if !is_single_target(first) {
+					return error('invalid annotated assignment target')
+				}
+				annotation := p.parse_test()!
+				mut value := ?Expr(none)
+				if p.curr.kind == .assign {
+					p.advance()!
+					value = p.parse_expr()!
+				}
+				return AnnAssignStmt{
+					line: start.line,
+					col: start.col,
+					end_line: p.prev_real.end_line,
+					end_col: p.prev_real.end_col,
+					target:     first
+					annotation: annotation
+					value:      value
+					simple:     first is NameExpr
+				}
 			}
 		}
 		break
@@ -3664,20 +3666,18 @@ fn (mut p Parser) parse_expr() !Expr {
 
 fn (mut p Parser) parse_test() !Expr {
 	start := p.curr
-	if p.curr.kind == .kw_lambda {
-		return p.parse_lambda_expr()
-	}
 	if p.curr.kind == .kw_yield {
 		return p.parse_yield_expr()
 	}
 	if p.curr.kind == .star {
 		p.advance()!
+		val := p.parse_ifexp()!
 		return StarredExpr{
 			line: start.line,
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			value: p.parse_namedexpr()!
+			value: val
 		}
 	}
 	return p.parse_namedexpr()
@@ -3688,14 +3688,43 @@ fn (mut p Parser) parse_namedexpr() !Expr {
 	if is_name_token(p.curr.kind) && p.next.kind == .colon_assign {
 		target := p.parse_name_text()!
 		p.expect(.colon_assign)!
+		val := p.parse_lambda_or_ifexp()!
 		return NamedExpr{
 			line: start.line,
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
 			target: target
-			value:  p.parse_namedexpr()!
+			value:  val
 		}
+	}
+	return p.parse_lambda_or_ifexp()
+}
+
+fn (mut p Parser) parse_lambda_or_ifexp() !Expr {
+	if p.curr.kind == .kw_lambda {
+		return p.parse_lambda_expr()
+	}
+	if p.curr.kind == .lparen {
+		start := p.curr
+		state := p.save_state()
+		if args := p.parse_params(false) {
+			if p.curr.kind == .arrow {
+				p.advance()!
+				body := p.parse_lambda_or_ifexp()!
+				return LambdaExpr{
+					line: start.line,
+					col: start.col,
+					end_line: p.prev_real.end_line,
+					end_col: p.prev_real.end_col,
+					args: args
+					body: body
+				}
+			}
+		}
+		p.restore_state(state)
+	} else if is_name_token(p.curr.kind) && p.next.kind == .arrow {
+		return p.parse_arrow_lambda_single()
 	}
 	return p.parse_ifexp()
 }
@@ -3714,6 +3743,7 @@ fn (mut p Parser) parse_ifexp() !Expr {
 	p.advance()!
 	test := p.parse_or_expr()!
 	p.expect(.kw_else)!
+	orelse := p.parse_lambda_or_ifexp()!
 	return IfExpExpr{
 		line: start.line,
 		col: start.col,
@@ -3721,7 +3751,7 @@ fn (mut p Parser) parse_ifexp() !Expr {
 		end_col: p.prev_real.end_col,
 		test:   test
 		body:   body
-		orelse: p.parse_test()!
+		orelse: orelse
 	}
 }
 
@@ -4018,13 +4048,44 @@ fn (mut p Parser) parse_lambda_expr() !Expr {
 	p.expect(.kw_lambda)!
 	args := p.parse_params(true)!
 	p.expect(.colon)!
+	body := p.parse_lambda_or_ifexp()!
 	return LambdaExpr{
 		line: start.line,
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
 		args: args
-		body: p.parse_test()!
+		body: body
+	}
+}
+
+fn (mut p Parser) parse_arrow_lambda_single() !Expr {
+	start := p.curr
+	name := p.parse_name_text()!
+	arg := FunctionArg{
+		line: start.line,
+		col: start.col,
+		end_line: p.prev_real.end_line,
+		end_col: p.prev_real.end_col,
+		name: name
+		annotation: none
+	}
+	args := FunctionArgs{
+		line: start.line,
+		col: start.col,
+		end_line: arg.end_line,
+		end_col: arg.end_col,
+		args: [arg]
+	}
+	p.expect(.arrow)!
+	body := p.parse_lambda_or_ifexp()!
+	return LambdaExpr{
+		line: start.line,
+		col: start.col,
+		end_line: p.prev_real.end_line,
+		end_col: p.prev_real.end_col,
+		args: args
+		body: body
 	}
 }
 
@@ -4249,28 +4310,38 @@ fn (mut p Parser) parse_slice_rest(lower ?Expr) !Expr {
 
 struct ParserState {
 mut:
-	pos           int
-	curr          Token
-	next          Token
-	at_line_start bool
-	brace_depth   int
-	indent_stack  []int
-	pending       []Token
-	skip_newline  bool
-	paren_layout_depth int
+	pos                     int
+	curr                    Token
+	next                    Token
+	prev_real               Token
+	at_line_start           bool
+	brace_depth             int
+	indent_stack            []int
+	pending                 []Token
+	skip_newline            bool
+	paren_layout_depth      int
+	match_rparen_terminated bool
+	match_stmt_boundary     bool
+	match_temp_id           int
+	match_stmt_committed    bool
 }
 
 fn (mut p Parser) save_state() ParserState {
 	return ParserState{
-		pos:           p.lexer.pos
-		paren_layout_depth: p.lexer.paren_layout_depth
-		curr:          p.curr
-		next:          p.next
-		at_line_start: p.lexer.at_line_start
-		brace_depth:   p.lexer.brace_depth
-		indent_stack:  p.lexer.indent_stack.clone()
-		pending:       p.lexer.pending.clone()
-		skip_newline:  p.skip_stmt_newline
+		pos:                     p.lexer.pos
+		paren_layout_depth:      p.lexer.paren_layout_depth
+		curr:                    p.curr
+		next:                    p.next
+		prev_real:               p.prev_real
+		at_line_start:           p.lexer.at_line_start
+		brace_depth:             p.lexer.brace_depth
+		indent_stack:            p.lexer.indent_stack.clone()
+		pending:                 p.lexer.pending.clone()
+		skip_newline:            p.skip_stmt_newline
+		match_rparen_terminated: p.match_rparen_terminated
+		match_stmt_boundary:     p.match_stmt_boundary
+		match_temp_id:           p.match_temp_id
+		match_stmt_committed:    p.match_stmt_committed
 	}
 }
 
@@ -4278,12 +4349,17 @@ fn (mut p Parser) restore_state(s ParserState) {
 	p.lexer.pos = s.pos
 	p.curr = s.curr
 	p.next = s.next
+	p.prev_real = s.prev_real
 	p.lexer.at_line_start = s.at_line_start
 	p.lexer.brace_depth = s.brace_depth
 	p.lexer.indent_stack = s.indent_stack.clone()
 	p.lexer.pending = s.pending.clone()
 	p.skip_stmt_newline = s.skip_newline
 	p.lexer.paren_layout_depth = s.paren_layout_depth
+	p.match_rparen_terminated = s.match_rparen_terminated
+	p.match_stmt_boundary = s.match_stmt_boundary
+	p.match_temp_id = s.match_temp_id
+	p.match_stmt_committed = s.match_stmt_committed
 }
 
 // is_name_token reports tokens usable where Python allows a plain name.

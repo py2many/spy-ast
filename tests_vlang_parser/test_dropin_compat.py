@@ -315,6 +315,26 @@ def test_parse_dialect_match_expression_eval_mode() -> None:
     assert isinstance(tree.body, stdlib_ast.Match)
 
 
+def test_parse_dialect_arrow_lambda() -> None:
+    with pytest.raises(SyntaxError):
+        stdlib_ast.parse("(x:i32, y:i32) -> x + y", mode="eval")
+    tree = ast.parse("(x:i32, y:i32) -> x + y", mode="eval")
+    assert isinstance(tree, stdlib_ast.Expression)
+    assert isinstance(tree.body, stdlib_ast.Lambda)
+    assert [a.arg for a in tree.body.args.args] == ["x", "y"]
+    assert [a.annotation.id for a in tree.body.args.args] == ["i32", "i32"]
+
+    mod = ast.parse("add = (x:i32, y:i32) -> x + y\n")
+    assert isinstance(mod, stdlib_ast.Module)
+    assert isinstance(mod.body[0].value, stdlib_ast.Lambda)
+    missing = [
+        node
+        for node in stdlib_ast.walk(mod)
+        if "lineno" in node._attributes and not hasattr(node, "lineno")
+    ]
+    assert missing == []
+
+
 def test_dialect_trees_carry_locations() -> None:
     tree = ast.parse("y = match x:\n    1: 10\n    _: 0\n")
     missing = [
