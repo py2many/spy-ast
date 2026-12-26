@@ -29,3 +29,20 @@ print(x)
 	assert mod.body[0] is pyast.AssignStmt
 	assert mod.body[1] is pyast.ExprStmt
 }
+
+fn test_parse_arrow_lambda_returns_typed_ast() {
+	expr := pyast.parse_expression('(x:i32, y:i32) -> x + y')!
+	match expr {
+		pyast.LambdaExpr {
+			assert expr.args.args.len == 2
+			assert expr.args.args[0].name == 'x'
+			assert expr.args.args[1].name == 'y'
+			assert expr.args.args[0].annotation != none
+			assert expr.args.args[1].annotation != none
+			assert expr.body is pyast.BinaryExpr
+		}
+		else {
+			assert false
+		}
+	}
+}

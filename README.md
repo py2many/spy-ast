@@ -175,3 +175,21 @@ falls through like if/elif without else. Non-trivial subjects are
 evaluated once via a walrus temporary. Since `match` stays a soft
 keyword, non-match uses (`match = 5`, `match(x)`) keep parsing as
 before.
+
+### Arrow Lambdas
+
+`spy-ast` also accepts JS-like arrow lambda expressions with optional
+parameter type annotations, producing standard `ast.Lambda` nodes (with
+`ast.arg.annotation` populated when types are provided):
+
+```python
+add = (x: i32, y: i32) -> x + y
+inc = x -> x + 1
+zero = () -> 0
+```
+
+Parenthesized parameter lists support the same parameter forms as `def`
+(optional annotations, defaults, `*args`, `**kwargs`, `/`, `*`). A single
+untyped parameter may omit parentheses (`x -> x + 1`); typed parameters
+must be parenthesized. Arrow lambdas are right-associative
+(`(x: i32) -> (y: i32) -> x + y`).
