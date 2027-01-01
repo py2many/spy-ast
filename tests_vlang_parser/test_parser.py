@@ -15,6 +15,28 @@ def test_parse_arithmetic() -> None:
     assert isinstance(parsed.body, ast.BinOp)
 
 
+def test_parse_imaginary_literals() -> None:
+    for source, value in [
+        ("x = 1j\n", 1j),
+        ("x = 3.14J\n", 3.14j),
+        ("x = 1e-3j\n", 0.001j),
+        ("x = 1_000j\n", 1000j),
+        ("x = 3.j\n", 3j),
+        ("x = .5j\n", 0.5j),
+        ("x = 2 + 3j\n", 2 + 3j),
+    ]:
+        parsed = parse_module(source)
+        assign = parsed.body[0]
+        assert isinstance(assign, ast.Assign)
+        if source == "x = 2 + 3j\n":
+            assert isinstance(assign.value, ast.BinOp)
+            assert isinstance(assign.value.right, ast.Constant)
+            assert assign.value.right.value == 3j
+        else:
+            assert isinstance(assign.value, ast.Constant)
+            assert assign.value.value == value
+
+
 def test_parse_match_expression_and_dump() -> None:
     source = "match x:\n    0: 10\n    y: y + 1\n    _: 99\n"
     parsed = parse_expression(source)
@@ -125,7 +147,6 @@ def test_v_parser_rejects_unsupported_statements() -> None:
     # than a silently degraded tree. Each source below is either invalid
     # Python or a deliberately unsupported construct.
     for source in [
-        "x = 1j\n",
         "x = f'{v:{w}}'\n",
         "type u8 = int\n",
         "match x:\n    case 1:\n        pass\n",

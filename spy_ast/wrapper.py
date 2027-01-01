@@ -305,6 +305,8 @@ def _expr_from_json_inner(data: dict[str, Any]) -> ast.expr:
         return ast.Constant(value=data["value"], kind=None)
     if kind == "Float":
         return ast.Constant(value=float(data["value"]), kind=None)
+    if kind == "Imag":
+        return ast.Constant(value=complex(data["value"]), kind=None)
     if kind == "Ellipsis":
         return ast.Constant(value=Ellipsis, kind=None)
     if kind == "Bytes":

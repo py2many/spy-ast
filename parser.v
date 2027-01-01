@@ -10,6 +10,7 @@ enum TokenKind {
 	ident
 	int_lit
 	float_lit
+	imag_lit
 	string_lit
 	bytes_lit
 	ellipsis
@@ -232,6 +233,7 @@ pub type Expr = AttributeExpr
 	| FormattedValueExpr
 	| GeneratorExpExpr
 	| IfExpExpr
+	| ImagExpr
 	| IntExpr
 	| JoinedStrExpr
 	| LambdaExpr
@@ -289,6 +291,18 @@ pub:
 // FloatExpr carries the normalized source lexeme so the exact spelling
 // round-trips through JSON without binary float formatting issues.
 pub struct FloatExpr {
+pub:
+	line     int
+	col      int
+	end_line int
+	end_col  int
+	text string
+}
+
+// ImagExpr carries the normalized source lexeme (including the trailing j)
+// so the imaginary constant round-trips through JSON without losing its
+// exact spelling.
+pub struct ImagExpr {
 pub:
 	line     int
 	col      int
@@ -1754,6 +1768,16 @@ fn normalize_float_lexeme(raw string) string {
 	return out
 }
 
+// normalize_imag_lexeme normalizes the real part of an imaginary literal and
+// restores the canonical lowercase `j` suffix.
+fn normalize_imag_lexeme(raw string) string {
+	mut body := raw
+	if raw.len > 0 && (raw[raw.len - 1] == `j` || raw[raw.len - 1] == `J`) {
+		body = raw[..raw.len - 1]
+	}
+	return normalize_float_lexeme(body) + 'j'
+}
+
 // parse_int_literal parses decimal, hexadecimal, octal, and binary integer
 // literals, tolerating the underscores Python allows between digits.
 fn parse_int_literal(text string) !int {
@@ -1840,6 +1864,7 @@ fn (mut l Lexer) lex_number() !Token {
 		// would mislex: only take the dot when it cannot start an
 		// identifier continuation... `3.foo` is invalid Python anyway.
 		if l.pos + 1 >= l.source.len || is_digit(l.source[l.pos + 1])
+			|| l.source[l.pos + 1] == `j` || l.source[l.pos + 1] == `J`
 			|| (!is_alpha(l.source[l.pos + 1]) && l.source[l.pos + 1] != `_`) {
 			is_float = true
 			l.pos++
@@ -1863,6 +1888,13 @@ fn (mut l Lexer) lex_number() !Token {
 				&& (is_digit(l.source[l.pos]) || l.source[l.pos] == `_`) {
 				l.pos++
 			}
+		}
+	}
+	if l.pos < l.source.len && (l.source[l.pos] == `j` || l.source[l.pos] == `J`) {
+		l.pos++
+		return Token{
+			kind: .imag_lit
+			text: normalize_imag_lexeme(l.source[start..l.pos])
 		}
 	}
 	if is_float {
@@ -4446,6 +4478,17 @@ fn (mut p Parser) parse_primary() !Expr {
 				text: text
 			}
 		}
+		.imag_lit {
+			text := p.curr.text
+			p.advance()!
+			ImagExpr{
+				line: start.line,
+				col: start.col,
+				end_line: p.prev_real.end_line,
+				end_col: p.prev_real.end_col,
+				text: text
+			}
+		}
 		.string_lit {
 			p.parse_string_atom()
 		}
@@ -4652,6 +4695,7 @@ fn expr_start_pos(e Expr) (int, int) {
 		FormattedValueExpr { e.line, e.col }
 		GeneratorExpExpr { e.line, e.col }
 		IfExpExpr { e.line, e.col }
+		ImagExpr { e.line, e.col }
 		IntExpr { e.line, e.col }
 		JoinedStrExpr { e.line, e.col }
 		LambdaExpr { e.line, e.col }
@@ -4691,6 +4735,7 @@ fn expr_end_pos(e Expr) (int, int) {
 		FormattedValueExpr { e.end_line, e.end_col }
 		GeneratorExpExpr { e.end_line, e.end_col }
 		IfExpExpr { e.end_line, e.end_col }
+		ImagExpr { e.end_line, e.end_col }
 		IntExpr { e.end_line, e.end_col }
 		JoinedStrExpr { e.end_line, e.end_col }
 		LambdaExpr { e.end_line, e.end_col }
@@ -5359,8 +5404,8 @@ fn (mut p Parser) desugar_match_stmt(subject Expr, int_arms []MatchIntArm, wildc
 	mut use_temp := true
 	if subject is NameExpr {
 		use_temp = false
-	} else if subject is IntExpr || subject is FloatExpr || subject is StringExpr
-		|| subject is BoolExpr || subject is NoneExpr {
+	} else if subject is IntExpr || subject is FloatExpr || subject is ImagExpr
+		|| subject is StringExpr || subject is BoolExpr || subject is NoneExpr {
 		use_temp = false
 	}
 	temp := '__spy_match_${p.match_temp_id}'
@@ -5673,6 +5718,9 @@ fn expr_json(expr Expr) string {
 		}
 		FloatExpr {
 			'{"type":"Float","value":${expr.text},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
+		}
+		ImagExpr {
+			'{"type":"Imag","value":"${expr.text}","line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		StringExpr {
 			'{"type":"Constant","value":"${json_escape(expr.value)}","line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'

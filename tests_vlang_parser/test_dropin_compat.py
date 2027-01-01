@@ -23,6 +23,14 @@ SUPPORTED_SOURCES = [
     "x = None\n",
     "x = _\n",
     "x = 3.14\n",
+    "x = 1j\n",
+    "x = 3.14J\n",
+    "x = 1e-3j\n",
+    "x = 1_000j\n",
+    "x = 3.j\n",
+    "x = .5j\n",
+    "x = 2 + 3j\n",
+    "x = (1+2j)\n",
     "x = 1_000\n",
     "x = 0xFF\n",
     "x = 0o17\n",
@@ -149,6 +157,13 @@ SUPPORTED_SOURCES = [
 SUPPORTED_EXPRESSIONS = [
     "1",
     "3.14",
+    "1j",
+    "3.14J",
+    "1e-3j",
+    "1_000j",
+    "3.j",
+    ".5j",
+    "2 + 3j",
     "0xFF",
     "1_000",
     "...",
@@ -204,8 +219,6 @@ SUPPORTED_EXPRESSIONS = [
 # Valid Python outside the strict subset. Rejecting these is deliberate;
 # parsing must fail loudly with SyntaxError, never degrade the tree.
 REJECTED_SOURCES = [
-    "x = 1j\n",
-    "x = (1+2j)\n",
     "x = f'{v:{w}}'\n",
     "x = f'{x=}'\n",
     "match x:\n    case 1:\n        pass\n",
