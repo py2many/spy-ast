@@ -19,7 +19,7 @@ jobs:
     - name: Set up V
       shell: bash
       env:
-        V_VERSION: "0.5.1"
+        V_VERSION: "0.5.3"
       run: |
         url="https://github.com/vlang/v/releases/download/${V_VERSION}/v_linux.zip"
         curl -fsSL "$url" -o "$RUNNER_TEMP/v.zip"
