@@ -383,7 +383,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value Expr
+	value &Expr
 }
 
 pub struct SliceExpr {
@@ -392,9 +392,9 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	lower ?Expr
-	upper ?Expr
-	step  ?Expr
+	lower ?&Expr
+	upper ?&Expr
+	step  ?&Expr
 }
 
 pub struct IfExpExpr {
@@ -403,9 +403,9 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	test   Expr
-	body   Expr
-	orelse Expr
+	test   &Expr
+	body   &Expr
+	orelse &Expr
 }
 
 pub struct NamedExpr {
@@ -415,7 +415,7 @@ pub:
 	end_line int
 	end_col  int
 	target string
-	value  Expr
+	value  &Expr
 }
 
 pub struct LambdaExpr {
@@ -425,7 +425,7 @@ pub:
 	end_line int
 	end_col  int
 	args FunctionArgs
-	body Expr
+	body &Expr
 }
 
 pub struct YieldExpr {
@@ -434,7 +434,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value ?Expr
+	value ?&Expr
 }
 
 pub struct YieldFromExpr {
@@ -443,7 +443,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value Expr
+	value &Expr
 }
 
 pub struct AwaitExpr {
@@ -452,7 +452,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value Expr
+	value &Expr
 }
 
 pub struct ComprehensionClause {
@@ -473,7 +473,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	elt        Expr
+	elt        &Expr
 	generators []ComprehensionClause
 }
 
@@ -483,7 +483,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	elt        Expr
+	elt        &Expr
 	generators []ComprehensionClause
 }
 
@@ -493,7 +493,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	elt        Expr
+	elt        &Expr
 	generators []ComprehensionClause
 }
 
@@ -503,8 +503,8 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	key        Expr
-	value      Expr
+	key        &Expr
+	value      &Expr
 	generators []ComprehensionClause
 }
 
@@ -514,9 +514,9 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value      Expr
+	value      &Expr
 	conversion int
-	format_spec ?Expr
+	format_spec ?&Expr
 }
 
 pub struct JoinedStrExpr {
@@ -553,7 +553,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	func     Expr
+	func     &Expr
 	args     []Expr
 	keywords []CallKeyword
 }
@@ -564,7 +564,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value Expr
+	value &Expr
 	attr  string
 }
 
@@ -574,8 +574,8 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	value Expr
-	slice Expr
+	value &Expr
+	slice &Expr
 }
 
 pub struct UnaryExpr {
@@ -585,7 +585,7 @@ pub:
 	end_line int
 	end_col  int
 	op      string
-	operand Expr
+	operand &Expr
 }
 
 pub struct BinaryExpr {
@@ -594,9 +594,9 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	left  Expr
+	left  &Expr
 	op    string
-	right Expr
+	right &Expr
 }
 
 pub struct BoolOpExpr {
@@ -615,7 +615,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	left        Expr
+	left        &Expr
 	ops         []string
 	comparators []Expr
 }
@@ -636,7 +636,7 @@ pub:
 	col      int
 	end_line int
 	end_col  int
-	subject Expr
+	subject &Expr
 	cases   []MatchCase
 }
 
@@ -793,7 +793,7 @@ pub:
 	end_line int
 	end_col  int
 	name       string
-	annotation ?Expr
+	annotation ?&Expr
 }
 
 pub struct FunctionArgs {
@@ -1646,19 +1646,21 @@ fn (mut l Lexer) handle_indentation() ! {
 	curr := l.indent_stack[l.indent_stack.len - 1]
 	if spaces > curr {
 		l.indent_stack << spaces
-		l.pending << l.stamp(mut Token{
+		mut tok := Token{
 			kind: .indent
 			text: ''
-		}, i, i)
+		}
+		l.pending << l.stamp(mut tok, i, i)
 		return
 	}
 	if spaces < curr {
 		for l.indent_stack.len > 1 && l.indent_stack[l.indent_stack.len - 1] > spaces {
 			l.indent_stack = l.indent_stack[..l.indent_stack.len - 1]
-			l.pending << l.stamp(mut Token{
+			mut tok := Token{
 				kind: .dedent
 				text: ''
-			}, i, i)
+			}
+			l.pending << l.stamp(mut tok, i, i)
 		}
 		if l.indent_stack[l.indent_stack.len - 1] != spaces {
 			return error('inconsistent indentation')
@@ -2598,6 +2600,17 @@ fn new_parser(source string) !Parser {
 	}
 }
 
+fn expr_ref(e Expr) &Expr {
+	return &e
+}
+
+fn opt_expr_ref(e ?Expr) ?&Expr {
+	if v := e {
+		return &v
+	}
+	return none
+}
+
 fn (mut p Parser) parse_expr_root() !Expr {
 	expr := p.parse_expr()!
 	for p.curr.kind == .newline {
@@ -2945,7 +2958,7 @@ fn (mut p Parser) parse_params(lambda_style bool) !FunctionArgs {
 					end_line: p.prev_real.end_line,
 					end_col: p.prev_real.end_col,
 					name:       arg_name
-					annotation: ann
+					annotation: opt_expr_ref(ann)
 				}
 			} else {
 				return error('expected parameter name after *')
@@ -2968,7 +2981,7 @@ fn (mut p Parser) parse_params(lambda_style bool) !FunctionArgs {
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
 				name:       arg_name
-				annotation: ann
+				annotation: opt_expr_ref(ann)
 			}
 		} else if is_name_token(p.curr.kind) {
 			arg_tok := p.curr
@@ -2989,7 +3002,7 @@ fn (mut p Parser) parse_params(lambda_style bool) !FunctionArgs {
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
 				name:       name
-				annotation: annotation
+				annotation: opt_expr_ref(annotation)
 			}
 			if seen_star {
 				kwonlyargs << arg
@@ -3677,7 +3690,7 @@ fn (mut p Parser) parse_test() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			value: val
+			value: expr_ref(val)
 		}
 	}
 	return p.parse_namedexpr()
@@ -3695,7 +3708,7 @@ fn (mut p Parser) parse_namedexpr() !Expr {
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
 			target: target
-			value:  val
+			value: expr_ref(val)
 		}
 	}
 	return p.parse_lambda_or_ifexp()
@@ -3718,7 +3731,7 @@ fn (mut p Parser) parse_lambda_or_ifexp() !Expr {
 					end_line: p.prev_real.end_line,
 					end_col: p.prev_real.end_col,
 					args: args
-					body: body
+					body: expr_ref(body)
 				}
 			}
 		}
@@ -3749,9 +3762,9 @@ fn (mut p Parser) parse_ifexp() !Expr {
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
-		test:   test
-		body:   body
-		orelse: orelse
+		test: expr_ref(test)
+		body: expr_ref(body)
+		orelse: expr_ref(orelse)
 	}
 }
 
@@ -3808,7 +3821,7 @@ fn (mut p Parser) parse_not_expr() !Expr {
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
 			op:      'Not'
-			operand: operand
+			operand: expr_ref(operand)
 		}
 	}
 	return p.parse_comparison_expr()
@@ -3832,7 +3845,7 @@ fn (mut p Parser) parse_comparison_expr() !Expr {
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
-		left:        left
+		left: expr_ref(left)
 		ops:         ops
 		comparators: comparators
 	}
@@ -3882,9 +3895,9 @@ fn (mut p Parser) parse_bitor() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			left:  left
+			left: expr_ref(left)
 			op:    'BitOr'
-			right: right
+			right: expr_ref(right)
 		}
 	}
 	return left
@@ -3901,9 +3914,9 @@ fn (mut p Parser) parse_bitxor() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			left:  left
+			left: expr_ref(left)
 			op:    'BitXor'
-			right: right
+			right: expr_ref(right)
 		}
 	}
 	return left
@@ -3920,9 +3933,9 @@ fn (mut p Parser) parse_bitand() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			left:  left
+			left: expr_ref(left)
 			op:    'BitAnd'
-			right: right
+			right: expr_ref(right)
 		}
 	}
 	return left
@@ -3940,9 +3953,9 @@ fn (mut p Parser) parse_shift() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			left:  left
+			left: expr_ref(left)
 			op:    op
-			right: right
+			right: expr_ref(right)
 		}
 	}
 	return left
@@ -3960,9 +3973,9 @@ fn (mut p Parser) parse_additive() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			left:  left
+			left: expr_ref(left)
 			op:    op
-			right: right
+			right: expr_ref(right)
 		}
 	}
 	return left
@@ -3986,9 +3999,9 @@ fn (mut p Parser) parse_multiplicative() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			left:  left
+			left: expr_ref(left)
 			op:    op
-			right: right
+			right: expr_ref(right)
 		}
 	}
 	return left
@@ -4003,7 +4016,7 @@ fn (mut p Parser) parse_unary() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			value: p.parse_unary()!
+			value: expr_ref(p.parse_unary()!)
 		}
 	}
 	if p.curr.kind in unary_prefix_set {
@@ -4019,7 +4032,7 @@ fn (mut p Parser) parse_unary() !Expr {
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
 			op:      op
-			operand: p.parse_power()!
+			operand: expr_ref(p.parse_power()!)
 		}
 	}
 	return p.parse_power()
@@ -4037,9 +4050,9 @@ fn (mut p Parser) parse_power() !Expr {
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
-		left:  base
+		left: expr_ref(base)
 		op:    'Pow'
-		right: p.parse_unary()!
+		right: expr_ref(p.parse_unary()!)
 	}
 }
 
@@ -4055,7 +4068,7 @@ fn (mut p Parser) parse_lambda_expr() !Expr {
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
 		args: args
-		body: body
+		body: expr_ref(body)
 	}
 }
 
@@ -4085,7 +4098,7 @@ fn (mut p Parser) parse_arrow_lambda_single() !Expr {
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
 		args: args
-		body: body
+		body: expr_ref(body)
 	}
 }
 
@@ -4099,7 +4112,7 @@ fn (mut p Parser) parse_yield_expr() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			value: p.parse_expr()!
+			value: expr_ref(p.parse_expr()!)
 		}
 	}
 	if p.curr.kind in yield_terminator_set {
@@ -4116,7 +4129,7 @@ fn (mut p Parser) parse_yield_expr() !Expr {
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
-		value: p.parse_expr()!
+		value: expr_ref(p.parse_expr()!)
 	}
 }
 
@@ -4133,7 +4146,7 @@ fn (mut p Parser) parse_postfix() !Expr {
 				col: start.col,
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
-				func:     expr
+				func: expr_ref(expr)
 				args:     args
 				keywords: keywords
 			}
@@ -4153,7 +4166,7 @@ fn (mut p Parser) parse_postfix() !Expr {
 				col: start.col,
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
-				value: expr
+				value: expr_ref(expr)
 				attr:  attr
 			}
 			continue
@@ -4167,8 +4180,8 @@ fn (mut p Parser) parse_postfix() !Expr {
 				col: start.col,
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
-				value: expr
-				slice: slice
+				value: expr_ref(expr)
+				slice: expr_ref(slice)
 			}
 			continue
 		}
@@ -4207,7 +4220,7 @@ fn (mut p Parser) parse_call_args() !([]Expr, []CallKeyword) {
 					col: gen_col,
 					end_line: p.prev_real.end_line,
 					end_col: p.prev_real.end_col,
-					elt:        arg
+					elt: expr_ref(arg)
 					generators: generators
 				}
 			}
@@ -4304,9 +4317,9 @@ fn (mut p Parser) parse_slice_rest(lower ?Expr) !Expr {
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
-		lower: lower
-		upper: upper
-		step:  step
+		lower: opt_expr_ref(lower)
+		upper: opt_expr_ref(upper)
+		step: opt_expr_ref(step)
 	}
 }
 
@@ -4725,7 +4738,7 @@ fn (mut p Parser) parse_paren_expr() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			elt:        first
+			elt: expr_ref(first)
 			generators: generators
 		}
 	}
@@ -4773,7 +4786,7 @@ fn (mut p Parser) parse_list_expr() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			elt:        first
+			elt: expr_ref(first)
 			generators: generators
 		}
 	}
@@ -4824,7 +4837,7 @@ fn (mut p Parser) parse_dict_or_set_expr() !Expr {
 			col: start.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			elt:        first
+			elt: expr_ref(first)
 			generators: generators
 		}
 	}
@@ -4859,8 +4872,8 @@ fn (mut p Parser) parse_dict_expr(first Expr, lbrace Token) !Expr {
 			col: lbrace.col,
 			end_line: p.prev_real.end_line,
 			end_col: p.prev_real.end_col,
-			key:        first
-			value:      value
+			key: expr_ref(first)
+			value: expr_ref(value)
 			generators: generators
 		}
 	}
@@ -4969,7 +4982,7 @@ fn (mut p Parser) parse_dict_expr_none_key(lbrace Token) !Expr {
 				col: start.col,
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
-				value: p.parse_bitor()!
+				value: expr_ref(p.parse_bitor()!)
 			}
 		}
 		return p.parse_bitor()
@@ -5072,9 +5085,9 @@ fn (mut p Parser) parse_fstring_expr() !Expr {
 				col: field_tok.col,
 				end_line: p.prev_real.end_line,
 				end_col: p.prev_real.end_col,
-				value:      value
+				value: expr_ref(value)
 				conversion: conversion
-				format_spec: format_spec
+				format_spec: opt_expr_ref(format_spec)
 			}
 			continue
 		}
@@ -5224,7 +5237,7 @@ fn (mut p Parser) parse_indented_match_cases(subject Expr) !Expr {
 		col: start.col,
 		end_line: p.prev_real.end_line,
 		end_col: p.prev_real.end_col,
-		subject: subject
+		subject: expr_ref(subject)
 		cases:   cases
 	}
 }
@@ -5366,7 +5379,7 @@ fn (mut p Parser) desugar_match_stmt(subject Expr, int_arms []MatchIntArm, wildc
 					end_line: subject.end_line
 					end_col: subject.end_col
 					target: temp
-					value: subject
+					value: expr_ref(subject)
 				}
 			} else {
 				left = NameExpr{
@@ -5383,7 +5396,7 @@ fn (mut p Parser) desugar_match_stmt(subject Expr, int_arms []MatchIntArm, wildc
 			col: arm.col
 			end_line: arm.end_line
 			end_col: arm.end_col
-			left: left
+			left: expr_ref(left)
 			ops: ['Eq']
 			comparators: [Expr(IntExpr{
 				line: arm.line
@@ -5499,7 +5512,7 @@ fn (mut p Parser) parse_pattern() !Pattern {
 				cls := AttributeExpr{
 					line: start.line, col: start.col,
 					end_line: p.prev_real.end_line, end_col: p.prev_real.end_col,
-					value: base, attr: attr
+					value: expr_ref(base), attr: attr
 				}
 				return ClassPattern{
 					line: start.line, col: start.col,
@@ -5586,6 +5599,13 @@ fn opt_expr_json(e ?Expr) string {
 	return 'null'
 }
 
+fn opt_ref_expr_json(e ?&Expr) string {
+	if v := e {
+		return expr_json(*v)
+	}
+	return 'null'
+}
+
 fn stmts_json(body []Stmt) string {
 	mut parts := []string{}
 	for s in body {
@@ -5595,7 +5615,7 @@ fn stmts_json(body []Stmt) string {
 }
 
 fn arg_json(a FunctionArg) string {
-	return '{"type":"arg","arg":"${json_escape(a.name)}","annotation":${opt_expr_json(a.annotation)},"line":${a.line},"col":${a.col},"end_line":${a.end_line},"end_col":${a.end_col}}'
+	return '{"type":"arg","arg":"${json_escape(a.name)}","annotation":${opt_ref_expr_json(a.annotation)},"line":${a.line},"col":${a.col},"end_line":${a.end_line},"end_col":${a.end_col}}'
 }
 
 fn args_json(a FunctionArgs) string {
@@ -5698,7 +5718,7 @@ fn expr_json(expr Expr) string {
 			'{"type":"Starred","value":${expr_json(expr.value)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		SliceExpr {
-			'{"type":"Slice","lower":${opt_expr_json(expr.lower)},"upper":${opt_expr_json(expr.upper)},"step":${opt_expr_json(expr.step)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
+			'{"type":"Slice","lower":${opt_ref_expr_json(expr.lower)},"upper":${opt_ref_expr_json(expr.upper)},"step":${opt_ref_expr_json(expr.step)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		UnaryExpr {
 			'{"type":"UnaryOp","op":"${expr.op}","operand":${expr_json(expr.operand)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
@@ -5734,7 +5754,7 @@ fn expr_json(expr Expr) string {
 			'{"type":"Lambda","args":${args_json(expr.args)},"body":${expr_json(expr.body)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		YieldExpr {
-			'{"type":"Yield","value":${opt_expr_json(expr.value)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
+			'{"type":"Yield","value":${opt_ref_expr_json(expr.value)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		YieldFromExpr {
 			'{"type":"YieldFrom","value":${expr_json(expr.value)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
@@ -5794,7 +5814,7 @@ fn expr_json(expr Expr) string {
 			'{"type":"JoinedStr","values":${exprs_json(expr.values)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		FormattedValueExpr {
-			'{"type":"FormattedValue","value":${expr_json(expr.value)},"conversion":${expr.conversion},"format_spec":${opt_expr_json(expr.format_spec)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
+			'{"type":"FormattedValue","value":${expr_json(expr.value)},"conversion":${expr.conversion},"format_spec":${opt_ref_expr_json(expr.format_spec)},"line":${expr.line},"col":${expr.col},"end_line":${expr.end_line},"end_col":${expr.end_col}}'
 		}
 		MatchExpr {
 			mut cases_json := []string{}
