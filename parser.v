@@ -4141,7 +4141,9 @@ fn (mut p Parser) parse_postfix() !Expr {
 		}
 		if p.curr.kind == .dot {
 			p.advance()!
-			if p.curr.kind != .ident {
+			// `match` is a soft keyword and remains valid as an attribute
+			// name (e.g. `re.match(...)`), just like `_`.
+			if !is_name_token(p.curr.kind) {
 				return error('expected attribute name after dot')
 			}
 			attr := p.curr.text
