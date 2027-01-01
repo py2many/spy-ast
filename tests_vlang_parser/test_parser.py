@@ -284,6 +284,23 @@ def test_match_soft_keyword_still_usable() -> None:
     assert isinstance(parsed.body[0].value.args[0], ast.Call)
 
 
+def test_match_soft_keyword_as_attribute_name() -> None:
+    parsed = parse_module("import re\nres = re.match('a', 'b')\nobj.match\n")
+    dumped = ast.dump(parsed)
+    assert (
+        "Attribute(value=Name(id='re', ctx=Load()), attr='match', ctx=Load())" in dumped
+    )
+    assert (
+        "Attribute(value=Name(id='obj', ctx=Load()), attr='match', ctx=Load())"
+        in dumped
+    )
+    parsed = parse_module("x = obj._\n")
+    assert (
+        "Attribute(value=Name(id='obj', ctx=Load()), attr='_', ctx=Load())"
+        in ast.dump(parsed)
+    )
+
+
 def test_match_statement_nests() -> None:
     source = (
         "def f(x):\n"
